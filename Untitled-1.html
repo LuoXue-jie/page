@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>降雨入渗诱发浅层边坡失稳的时效性分析</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #f4f6f9;
+    color: #1f2933;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 26px 20px 56px; }
+  h1 { font-size: 21px; margin: 0 0 4px; letter-spacing: .2px; }
+  .sub { color: #64748b; font-size: 13px; margin: 0; }
+  .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+  button {
+    font: inherit; font-size: 13px; padding: 7px 16px; border-radius: 7px;
+    border: 1px solid #cbd5e1; background: #fff; color: #334155; cursor: pointer;
+    transition: .15s;
+  }
+  button:hover { background: #f1f5f9; border-color: #94a3b8; }
+
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(186px, 1fr));
+    gap: 12px 22px;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 11px;
+    padding: 16px 20px 18px;
+    margin: 18px 0 16px;
+  }
+  .ctrl label { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: #475569; margin-bottom: 2px; }
+  .ctrl .val { font-weight: 600; color: #0f172a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  input[type=range] { width: 100%; accent-color: #2563eb; height: 20px; cursor: pointer; }
+
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 11px; margin-bottom: 16px; }
+  .kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 15px; }
+  .kpi .k { font-size: 11.5px; color: #64748b; }
+  .kpi .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.3px; }
+  .kpi .v small { font-size: 12px; font-weight: 500; color: #64748b; margin-left: 2px; }
+  .v.warn { color: #dc2626; }
+  .v.ok { color: #15803d; }
+
+  .charts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  @media (max-width: 920px) { .charts { grid-template-columns: 1fr; } }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 10px 4px; }
+  .card h3 { font-size: 13px; font-weight: 600; margin: 0 0 2px 8px; color: #334155; }
+  canvas { width: 100%; height: 300px; display: block; }
+
+  .note {
+    margin-top: 20px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
+    padding: 14px 18px; font-size: 12.5px; color: #475569;
+  }
+  .note b { color: #1e293b; }
+  .note ul { margin: 6px 0 0; padding-left: 18px; }
+  .note li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div>
+      <h1>降雨入渗诱发浅层边坡失稳的时效性分析</h1>
+      <p class="sub">Green–Ampt 入渗 · Fredlund 非饱和抗剪强度 · 无限边坡逐时安全系数</p>
+    </div>
+    <button id="reset">恢复默认参数</button>
+  </div>
+
+  <section class="controls" id="controls"></section>
+  <section class="kpis" id="kpis"></section>
+
+  <section class="charts">
+    <div class="card"><h3>湿润锋推进</h3><canvas id="c1"></canvas></div>
+    <div class="card"><h3>安全系数时效衰减</h3><canvas id="c2"></canvas></div>
+    <div class="card"><h3>最危险滑面位置演化</h3><canvas id="c3"></canvas></div>
+  </section>
+
+  <div class="note">
+    <b>模型说明</b>
+    <ul>
+      <li><b>入渗</b>：Green–Ampt 模型。雨强小于入渗能力时全部入渗，积水后由入渗能力控制；湿润锋处概化吸力 ψ<sub>f</sub> 以水头形式参与计算。</li>
+      <li><b>强度</b>：Fredlund 双应力变量形式，忽略孔隙气压力。湿润区吸力取 0，非湿润区保持初始吸力 ψ<sub>0</sub>。</li>
+      <li><b>稳定</b>：无限边坡模型，沿 0.05 m ~ H 深度扫描，取安全系数最小值作为该时刻的整体 FS。</li>
+      <li><b>固定参数</b>：γ = 19 kN/m³，θ<sub>s</sub> − θ<sub>i</sub> = 0.17，ψ<sub>f</sub> = 25 kPa，时间步长 60 s。</li>
+      <li><b>提示</b>：默认参数约 5~6 h 后 FS 降至 1.0。增大降雨强度 / 减小黏聚力 / 提高坡角可加速失稳；增大 ψ₀ 或 φᵇ 会增强吸力贡献、推迟失稳。</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+/* ===================== 参数定义 ===================== */
+const DEFAULTS = {
+  rain: 40, duration: 24, beta: 40, H: 2.5,
+  c: 3, phi: 32, phiB: 15, psi0: 20, ks: 20
+};
+
+const PARAM_DEFS = [
+  { key:'rain',     label:'降雨强度',        unit:'mm/h', min:5,  max:100, step:1,   dec:0 },
+  { key:'duration', label:'降雨历时',        unit:'h',    min:6,  max:48,  step:1,   dec:0 },
+  { key:'beta',     label:'坡角 β',          unit:'°',    min:15, max:50,  step:1,   dec:0 },
+  { key:'H',        label:'土体厚度 H',      unit:'m',    min:1,  max:6,   step:0.1, dec:1 },
+  { key:'c',        label:'有效黏聚力 c′',   unit:'kPa',  min:0,  max:30,  step:0.5, dec:1 },
+  { key:'phi',      label:'有效内摩擦角 φ′', unit:'°',    min:15, max:40,  step:1,   dec:0 },
+  { key:'phiB',     label:'吸力内摩擦角 φᵇ', unit:'°',    min:0,  max:30,  step:1,   dec:0 },
+  { key:'psi0',     label:'初始基质吸力 ψ₀', unit:'kPa',  min:0,  max:60,  step:1,   dec:0 },
+  { key:'ks',       label:'饱和渗透系数 kₛ', unit:'mm/h', min:1,  max:60,  step:0.5, dec:1 }
+];
+
+/* ===================== 核心计算 ===================== */
+function computeAll(p) {
+  const GAMMA = 19000, GAMMA_W = 9810;
+  const THETA_D = 0.17, PSI_F = 25000;
+
+  const rain = p.rain / 1000 / 3600;
+  const ks   = p.ks   / 1000 / 3600;
+  const beta = p.beta  * Math.PI / 180;
+  const phi  = p.phi   * Math.PI / 180;
+  const phiB = p.phiB  * Math.PI / 180;
+  const cPa    = p.c    * 1000;
+  const psi0Pa = p.psi0 * 1000;
+  const A = (PSI_F / GAMMA_W) * THETA_D;
+
+  const dt = 60;
+  const nSteps = Math.max(1, Math.round(p.duration * 3600 / dt));
+
+  const cosB = Math.cos(beta), sinB = Math.sin(beta);
+  const cos2 = cosB * cosB;
+  const tanPhi = Math.tan(phi), tanPhiB = Math.tan(phiB);
+  const denomBase = GAMMA * sinB * cosB;
+
+  const out = { t: [], zw: [], fs: [], zf: [] };
+  let F = 0, zw = 0;
+
+  function scanMinFS() {
+    const nz = 260, zLo = 0.05, zHi = p.H;
+    let fsMin = Infinity, zAt = zLo;
+    for (let i = 0; i < nz; i++) {
+      const z = zLo + (zHi - zLo) * i / (nz - 1);
+      const psi = (z <= zw) ? 0 : psi0Pa;
+      const tau = cPa + (GAMMA * z * cos2 + psi) * tanPhi + psi * tanPhiB;
+      const fs = tau / (denomBase * z);
+      if (fs < fsMin) { fsMin = fs; zAt = z; }
+    }
+    return [fsMin, zAt];
+  }
+
+  for (let i = 0; i <= nSteps; i++) {
+    const [fsMin, zAt] = scanMinFS();
+    out.t.push(i * dt / 3600);
+    out.zw.push(zw);
+    out.fs.push(fsMin);
+    out.zf.push(zAt);
+    if (i === nSteps) break;
+
+    let fCap;
+    if (F < 1e-12) fCap = Math.max(rain, ks * 10);
+    else           fCap = ks * (1 + A / F);
+    const f = Math.min(rain, fCap);
+    F  += f * dt;
+    zw  = F / THETA_D;
+  }
+  return out;
+}
+
+/* ===================== 绘图工具 ===================== */
+function niceTicks(min, max, n) {
+  const span = max - min;
+  if (!(span > 0)) return [min];
+  const raw = span / n;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag;
+  let step = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10;
+  step *= mag;
+  const first = Math.ceil(min / step) * step;
+  const out = [];
+  for (let v = first; v <= max + step * 1e-6; v += step)
+    out.push(Math.abs(v) < step * 1e-9 ? 0 : v);
+  return out;
+}
+
+function fmt(v) {
+  const a = Math.abs(v);
+  if (a === 0) return '0';
+  if (a >= 100) return v.toFixed(0);
+  if (a >= 10)  return v.toFixed(1);
+  if (a >= 1)   return v.toFixed(2);
+  if (a >= 0.01) return v.toFixed(3);
+  return v.toExponential(1);
+}
+
+function drawChart(canvas, series, opts) {
+  const rect = canvas.getBoundingClientRect();
+  const W = rect.width, H = rect.height;
+  if (W < 20 || H < 20) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width  = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  const pad = { l: 58, r: 16, t: 14, b: 40 };
+  const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+
+  let xs = [], ys = [];
+  series.forEach(s => { s.x.forEach(v => xs.push(v)); s.y.forEach(v => ys.push(v)); });
+  (opts.refLines || []).forEach(r => ys.push(r.y));
+  if (!xs.length) return;
+
+  let xMin = Math.min(...xs), xMax = Math.max(...xs);
+  let yMin = Math.min(...ys), yMax = Math.max(...ys);
+  if (xMax - xMin < 1e-9) xMax = xMin + 1;
+  if (yMax - yMin < 1e-9) { yMax = yMin + 1; yMin -= 1; }
+  const yRange = yMax - yMin;
+  yMin -= yRange * 0.07; yMax += yRange * 0.10;
+
+  const X = v => pad.l + (v - xMin) / (xMax - xMin) * pw;
+  const Y = v => opts.invertY
+    ? pad.t + (v - yMin) / (yMax - yMin) * ph
+    : pad.t + ph - (v - yMin) / (yMax - yMin) * ph;
+
+  const xTicks = niceTicks(xMin, xMax, 5);
+  const yTicks = niceTicks(yMin, yMax, 5);
+
+  ctx.strokeStyle = '#eef2f7'; ctx.lineWidth = 1;
+  yTicks.forEach(t => { const yy = Y(t); ctx.beginPath(); ctx.moveTo(pad.l, yy); ctx.lineTo(pad.l + pw, yy); ctx.stroke(); });
+  xTicks.forEach(t => { const xx = X(t); ctx.beginPath(); ctx.moveTo(xx, pad.t); ctx.lineTo(xx, pad.t + ph); ctx.stroke(); });
+
+  ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(pad.l, pad.t); ctx.lineTo(pad.l, pad.t + ph); ctx.lineTo(pad.l + pw, pad.t + ph);
+  ctx.stroke();
+
+  ctx.fillStyle = '#64748b';
+  ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  yTicks.forEach(t => ctx.fillText(fmt(t), pad.l - 7, Y(t)));
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  xTicks.forEach(t => ctx.fillText(fmt(t), X(t), pad.t + ph + 7));
+
+  ctx.fillStyle = '#475569';
+  ctx.font = '12px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  ctx.fillText(opts.xLabel, pad.l + pw / 2, H - 1);
+  ctx.save();
+  ctx.translate(13, pad.t + ph / 2); ctx.rotate(-Math.PI / 2);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  ctx.fillText(opts.yLabel, 0, 0);
+  ctx.restore();
+
+  (opts.refLines || []).forEach(r => {
+    const yy = Y(r.y);
+    ctx.save(); ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = r.color || '#94a3b8'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(pad.l, yy); ctx.lineTo(pad.l + pw, yy); ctx.stroke();
+    ctx.restore();
+    if (r.label) {
+      ctx.fillStyle = r.color || '#94a3b8';
+      ctx.font = '11px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.fillText(r.label, pad.l + 6, yy - 3);
+    }
+  });
+
+  series.forEach(s => {
+    ctx.strokeStyle = s.color; ctx.lineWidth = 2;
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < s.x.length; i++) {
+      const xx = X(s.x[i]), yy = Y(s.y[i]);
+      if (!started) { ctx.moveTo(xx, yy); started = true; }
+      else ctx.lineTo(xx, yy);
+    }
+    ctx.stroke();
+  });
+}
+
+/* ===================== 界面构建 ===================== */
+const controlsEl = document.getElementById('controls');
+const kpisEl = document.getElementById('kpis');
+const paramInputs = {};
+
+PARAM_DEFS.forEach(d => {
+  const div = document.createElement('div');
+  div.className = 'ctrl';
+  div.innerHTML =
+    '<label><span>' + d.label + '</span><span class="val"></span></label>' +
+    '<input type="range" min="' + d.min + '" max="' + d.max +
+    '" step="' + d.step + '" value="' + DEFAULTS[d.key] + '">';
+  controlsEl.appendChild(div);
+  const inp = div.querySelector('input');
+  const valEl = div.querySelector('.val');
+  const sync = () => {
+    valEl.textContent = (+inp.value).toFixed(d.dec) + ' ' + d.unit;
+    scheduleRender();
+  };
+  inp.addEventListener('input', sync);
+  paramInputs[d.key] = { inp, sync, def: d };
+});
+
+function readParams() {
+  const p = {};
+  PARAM_DEFS.forEach(d => { p[d.key] = parseFloat(paramInputs[d.key].inp.value); });
+  return p;
+}
+
+/* ===================== 渲染 ===================== */
+let lastRes = null, lastP = null, rafId = null;
+
+function scheduleRender() {
+  if (rafId) cancelAnimationFrame(rafId);
+  rafId = requestAnimationFrame(() => { rafId = null; render(); });
+}
+
+function render() {
+  const p = readParams();
+  const res = computeAll(p);
+  lastRes = res; lastP = p;
+
+  const fs0 = res.fs[0];
+  const fsEnd = res.fs[res.fs.length - 1];
+  const drop = fs0 > 0 ? (1 - fsEnd / fs0) * 100 : 0;
+  const zwEnd = res.zw[res.zw.length - 1];
+
+  let tFail = null;
+  for (let i = 0; i < res.fs.length; i++) {
+    if (res.fs[i] < 1) { tFail = res.t[i]; break; }
+  }
+
+  kpisEl.innerHTML = [
+    '<div class="kpi"><div class="k">初始最小 FS</div><div class="v">' + fs0.toFixed(3) + '</div></div>',
+    '<div class="kpi"><div class="k">最终最小 FS</div><div class="v ' + (fsEnd < 1 ? 'warn' : 'ok') + '">' + fsEnd.toFixed(3) + '</div></div>',
+    '<div class="kpi"><div class="k">FS 降幅</div><div class="v">' + drop.toFixed(1) + '<small>%</small></div></div>',
+    '<div class="kpi"><div class="k">FS &lt; 1.0 时刻</div><div class="v ' + (tFail !== null ? 'warn' : 'ok') + '">' +
+      (tFail !== null ? tFail.toFixed(2) + '<small>h</small>' : '未失稳') + '</div></div>',
+    '<div class="kpi"><div class="k">最终湿润锋深度</div><div class="v">' + zwEnd.toFixed(2) + '<small>m</small></div></div>'
+  ].join('');
+
+  drawAll(res, p);
+}
+
+function drawAll(res, p) {
+  drawChart(document.getElementById('c1'),
+    [{ x: res.t, y: res.zw, color: '#2563eb' }],
+    { xLabel: '降雨历时 (h)', yLabel: '湿润锋深度 z_w (m)', invertY: true,
+      refLines: [{ y: p.H, label: 'H = ' + p.H.toFixed(1) + ' m', color: '#94a3b8' }] });
+
+  drawChart(document.getElementById('c2'),
+    [{ x: res.t, y: res.fs, color: '#dc2626' }],
+    { xLabel: '降雨历时 (h)', yLabel: '最小安全系数 FS_min',
+      refLines: [{ y: 1.0, label: 'FS = 1.0', color: '#0f172a' }] });
+
+  drawChart(document.getElementById('c3'),
+    [{ x: res.t, y: res.zf, color: '#15803d' }],
+    { xLabel: '降雨历时 (h)', yLabel: '最危险滑面深度 (m)', invertY: true,
+      refLines: [{ y: p.H, label: 'H', color: '#94a3b8' }] });
+}
+
+/* ===================== 事件与启动 ===================== */
+document.getElementById('reset').addEventListener('click', () => {
+  PARAM_DEFS.forEach(d => {
+    const o = paramInputs[d.key];
+    o.inp.value = DEFAULTS[d.key];
+    o.sync();
+  });
+});
+
+window.addEventListener('resize', () => {
+  if (lastRes) drawAll(lastRes, lastP);
+});
+
+PARAM_DEFS.forEach(d => paramInputs[d.key].sync());
+</script>
+</body>
+</html>
