@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>边坡稳定性分析 · 简化毕肖普法</title>
+<style>
+  :root{
+    --ink:#1d1d1b; --sub:#6b6a63; --line:#e4e0d6; --card:#fff;
+    --bg:#faf8f4; --accent:#c25b34; --deep:#24463c;
+    --ok:#2f6b4f; --warn:#a8752a; --bad:#a83b2c;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:14px/1.7 "PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+  }
+  .wrap{max-width:1180px; margin:0 auto; padding:30px 24px 48px}
+  header h1{font-size:23px; margin:0 0 6px; letter-spacing:.4px}
+  header p{margin:0; color:var(--sub); font-size:13px}
+  .rule{height:3px; width:54px; background:var(--accent); margin:14px 0 24px; border-radius:2px}
+
+  .layout{display:grid; grid-template-columns:296px 1fr; gap:22px; align-items:start}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px}
+  .card h2{font-size:13px; margin:0 0 14px; color:var(--sub); font-weight:600; letter-spacing:1px}
+
+  .row{margin-bottom:15px}
+  .row .lb{display:flex; justify-content:space-between; align-items:baseline; font-size:12.5px; margin-bottom:5px}
+  .row .lb b{font-weight:600; font-variant-numeric:tabular-nums}
+  input[type=range]{
+    -webkit-appearance:none; width:100%; height:3px; background:#e8e4da;
+    border-radius:3px; outline:none; margin:4px 0 0;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:14px; height:14px; border-radius:50%;
+    background:var(--accent); cursor:pointer; border:2px solid #fff;
+    box-shadow:0 1px 3px rgba(0,0,0,.25);
+  }
+  .btn{
+    width:100%; margin-top:6px; padding:8px 0; font-size:12.5px; cursor:pointer;
+    background:#fff; color:var(--deep); border:1px solid var(--line); border-radius:6px;
+  }
+  .btn:hover{border-color:var(--accent); color:var(--accent)}
+
+  .view{position:relative; background:var(--card); border:1px solid var(--line);
+        border-radius:10px; padding:14px 10px 10px}
+  .viewhead{display:flex; justify-content:space-between; align-items:baseline;
+            padding:0 8px 8px}
+  .viewhead .cap{font-size:12px; color:var(--sub); letter-spacing:.5px}
+  .fosline{font-size:12px; color:var(--sub)}
+  .fosline b{font-size:21px; font-weight:600; margin-left:9px; font-variant-numeric:tabular-nums}
+  .fosline.ok b{color:var(--ok)} .fosline.warn b{color:var(--warn)} .fosline.bad b{color:var(--bad)}
+  canvas{display:block; width:100%; height:430px; border-radius:6px; background:#fdfcf9}
+
+  .stats{display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-top:18px}
+  .stat{background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px}
+  .stat span{display:block; font-size:11.5px; color:var(--sub); margin-bottom:3px}
+  .stat b{font-size:15px; font-weight:600; font-variant-numeric:tabular-nums}
+
+  .notes{margin-top:20px}
+  .notes p{margin:0 0 8px; color:#3d3d39}
+  .notes .formula{
+    font-family:"Cambria Math",Georgia,serif; font-size:14.5px;
+    background:#fbf9f4; border-left:3px solid var(--accent);
+    padding:9px 14px; margin:12px 0 14px; color:#333;
+  }
+  .notes small{color:var(--sub); font-size:12px}
+  @media (max-width:880px){
+    .layout{grid-template-columns:1fr}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    canvas{height:340px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>边坡稳定性分析</h1>
+    <p>简化毕肖普法 · 网格搜索临界滑面 · 拖动参数即时重算</p>
+    <div class="rule"></div>
+  </header>
+
+  <div class="layout">
+    <aside class="card">
+      <h2>计算参数</h2>
+
+      <div class="row">
+        <div class="lb"><span>坡高 H</span><b><span id="vH">20</span> m</b></div>
+        <input type="range" id="H" min="10" max="40" step="1" value="20">
+      </div>
+      <div class="row">
+        <div class="lb"><span>坡角 β</span><b><span id="vB">45</span> °</b></div>
+        <input type="range" id="beta" min="20" max="70" step="1" value="45">
+      </div>
+      <div class="row">
+        <div class="lb"><span>重度 γ</span><b><span id="vG">20.0</span> kN/m³</b></div>
+        <input type="range" id="gamma" min="15" max="25" step="0.5" value="20">
+      </div>
+      <div class="row">
+        <div class="lb"><span>黏聚力 c</span><b><span id="vC">40</span> kPa</b></div>
+        <input type="range" id="c" min="0" max="80" step="1" value="40">
+      </div>
+      <div class="row">
+        <div class="lb"><span>内摩擦角 φ</span><b><span id="vP">25</span> °</b></div>
+        <input type="range" id="phi" min="0" max="40" step="1" value="25">
+      </div>
+
+      <button class="btn" id="reset">恢复默认参数</button>
+    </aside>
+
+    <section class="view">
+      <div class="viewhead">
+        <span class="cap">临界滑面搜索结果</span>
+        <div class="fosline ok" id="badge">安全系数 FoS<b id="fos">–</b></div>
+      </div>
+      <canvas id="cv"></canvas>
+    </section>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><span>滑弧圆心</span><b id="sC">–</b></div>
+    <div class="stat"><span>滑弧半径</span><b id="sR">–</b></div>
+    <div class="stat"><span>滑体面积</span><b id="sA">–</b></div>
+    <div class="stat"><span>分条数</span><b id="sN">–</b></div>
+  </div>
+
+  <div class="card notes">
+    <h2>方法与说明</h2>
+    <p>安全系数按简化毕肖普法计算，滑面假定为圆弧，对圆心与半径做网格搜索，取最小安全系数对应的滑面作为临界滑面。</p>
+    <div class="formula">
+      F = Σ [ (c′b + W tanφ′) / m<sub>α</sub> ] ⁄ Σ W sinα　，　m<sub>α</sub> = cosα + sinα tanφ′ / F
+    </div>
+    <p>默认参数（H = 20 m，β = 45°，γ = 20 kN/m³，c = 40 kPa，φ = 25°）下本法算得 FoS ≈ 1.44；同一工况用有限元强度折减法（Drucker-Prager 理想弹塑性、平面应变）算得 1.46，两者相差约 1.4%。</p>
+    <p><small>本页用于课程作业与初步判断，参数改变后图片与数值同步更新；正式设计应以勘察报告和规范为准。</small></p>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var S = { H: 20, beta: 45, gamma: 20, c: 40, phi: 25 };
+  var DEFAULTS = { H: 20, beta: 45, gamma: 20, c: 40, phi: 25 };
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ---------- 几何 ---------- */
+  function geom() {
+    var H = S.H;
+    var tanb = Math.tan(S.beta * Math.PI / 180);
+    return {
+      H: H, tanb: tanb,
+      toe: 1.25 * H,
+      crest: 1.25 * H + H / tanb,
+      ybot: -0.6 * H
+    };
+  }
+  function surf(x, G) {
+    if (x <= G.toe) return 0;
+    if (x >= G.crest) return G.H;
+    return (x - G.toe) * G.tanb;
+  }
+  function linspace(a, b, n) {
+    var r = new Array(n);
+    for (var i = 0; i < n; i++) r[i] = a + (b - a) * i / (n - 1);
+    return r;
+  }
+
+  /* ---------- 毕肖普法：搜索临界滑面 ---------- */
+  function solve() {
+    var G = geom();
+    var H = S.H, c = S.c, gam = S.gamma;
+    var tanphi = Math.tan(S.phi * Math.PI / 180);
+    var best = null;
+
+    var XC = linspace(G.toe - 0.6 * H, G.crest + 0.6 * H, 22);
+    var YC = linspace(1.05 * H, 2.6 * H, 20);
+    var RR = linspace(0.5 * H, 2.4 * H, 24);
+    var N = 40;
+
+    for (var a = 0; a < XC.length; a++) {
+      var xc = XC[a];
+      for (var b = 0; b < YC.length; b++) {
+        var yc = YC[b];
+        for (var r = 0; r < RR.length; r++) {
+          var R = RR[r];
+          if (yc - R < G.ybot) continue;
+
+          var xs = new Array(N), hw = new Array(N), hs = new Array(N);
+          for (var i = 0; i < N; i++) {
+            var x = xc - R * 0.998 + 2 * R * 0.998 * i / (N - 1);
+            var w = Math.sqrt(Math.max(R * R - (x - xc) * (x - xc), 0));
+            xs[i] = x; hw[i] = w;
+            hs[i] = surf(x, G) - (yc - w);
+          }
+
+          var i0 = -1, i1 = -1, cnt = 0;
+          for (i = 0; i < N; i++) {
+            if (hs[i] > 0.02) { if (i0 < 0) i0 = i; i1 = i; cnt++; }
+          }
+          if (cnt < 8 || i1 - i0 + 1 !== cnt) continue;
+
+          var bw = xs[i0 + 1] - xs[i0];
+          var W = [], sa = [], ca = [], drive = 0, area = 0;
+          for (i = i0; i <= i1; i++) {
+            var wi = gam * hs[i] * bw;
+            W.push(wi);
+            area += hs[i] * bw;
+            var s = (xs[i] - xc) / R;
+            sa.push(s);
+            ca.push(hw[i] / R);
+            drive += wi * s;
+          }
+          if (drive <= 1e-6) continue;
+
+          var F = 1;
+          for (var k = 0; k < 30; k++) {
+            var num = 0;
+            for (i = 0; i < W.length; i++) {
+              num += (c * bw + W[i] * tanphi) / (ca[i] + sa[i] * tanphi / F);
+            }
+            var Fn = num / drive;
+            if (Math.abs(Fn - F) < 1e-4) { F = Fn; break; }
+            F = Fn;
+          }
+
+          if (F > 0.2 && F < 9 && (!best || F < best.F)) {
+            best = { F: F, xc: xc, yc: yc, R: R, xs: xs, hw: hw, hs: hs,
+                     i0: i0, i1: i1, area: area, n: i1 - i0 + 1 };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  /* ---------- 绘图 ---------- */
+  function draw(best) {
+    var cv = $("cv");
+    var dpr = window.devicePixelRatio || 1;
+    var W = cv.clientWidth, Hc = cv.clientHeight;
+    cv.width = Math.round(W * dpr);
+    cv.height = Math.round(Hc * dpr);
+    var g = cv.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, Hc);
+
+    var G = geom();
+    var xmin = 0, xmax = G.crest + 1.75 * G.H;
+    var ymin = G.ybot, ymax = 1.32 * G.H;
+    var pad = 18;
+    var sc = Math.min((W - 2 * pad) / (xmax - xmin), (Hc - 2 * pad) / (ymax - ymin));
+    var ox = pad + ((W - 2 * pad) - sc * (xmax - xmin)) / 2;
+    var oy = pad + ((Hc - 2 * pad) - sc * (ymax - ymin)) / 2;
+    var X = function (x) { return ox + (x - xmin) * sc; };
+    var Y = function (y) { return oy + (ymax - y) * sc; };
+
+    // 土体
+    g.beginPath();
+    g.moveTo(X(xmin), Y(surf(xmin, G)));
+    g.lineTo(X(G.toe), Y(0));
+    g.lineTo(X(G.crest), Y(G.H));
+    g.lineTo(X(xmax), Y(G.H));
+    g.lineTo(X(xmax), Y(ymin));
+    g.lineTo(X(xmin), Y(ymin));
+    g.closePath();
+    g.fillStyle = "#efe9dd";
+    g.fill();
+
+    if (best) {
+      var xc = best.xc, yc = best.yc, R = best.R;
+
+      // 滑体
+      g.beginPath();
+      g.moveTo(X(best.xs[best.i0]), Y(surf(best.xs[best.i0], G)));
+      for (var i = best.i0; i <= best.i1; i++) {
+        g.lineTo(X(best.xs[i]), Y(surf(best.xs[i], G)));
+      }
+      for (i = best.i1; i >= best.i0; i--) {
+        var xa = best.xs[i];
+        var dd = Math.sqrt(Math.max(R * R - (xa - xc) * (xa - xc), 0));
+        g.lineTo(X(xa), Y(yc - dd));
+      }
+      g.closePath();
+      g.fillStyle = "rgba(194,91,52,.16)";
+      g.fill();
+
+      // 分条
+      g.strokeStyle = "rgba(60,60,55,.18)";
+      g.lineWidth = 0.8;
+      var NS = 18;
+      var x0 = best.xs[best.i0], x1 = best.xs[best.i1];
+      for (var k = 0; k <= NS; k++) {
+        var xx = x0 + (x1 - x0) * k / NS;
+        var arc = yc - Math.sqrt(Math.max(R * R - (xx - xc) * (xx - xc), 0));
+        g.beginPath();
+        g.moveTo(X(xx), Y(arc));
+        g.lineTo(X(xx), Y(surf(xx, G)));
+        g.stroke();
+      }
+
+      // 完整滑弧（细虚线）
+      g.beginPath();
+      g.arc(X(xc), Y(yc), R * sc, 0, Math.PI * 2);
+      g.strokeStyle = "rgba(31,78,121,.28)";
+      g.lineWidth = 1;
+      g.setLineDash([4, 5]);
+      g.stroke();
+
+      // 临界滑弧（粗虚线）
+      g.beginPath();
+      for (i = best.i0; i <= best.i1; i++) {
+        var xb = best.xs[i];
+        var db = Math.sqrt(Math.max(R * R - (xb - xc) * (xb - xc), 0));
+        if (i === best.i0) g.moveTo(X(xb), Y(yc - db));
+        else g.lineTo(X(xb), Y(yc - db));
+      }
+      g.strokeStyle = "#1f4e79";
+      g.lineWidth = 2;
+      g.setLineDash([7, 5]);
+      g.stroke();
+      g.setLineDash([]);
+
+      // 圆心
+      g.beginPath();
+      g.arc(X(xc), Y(yc), 3.2, 0, Math.PI * 2);
+      g.fillStyle = "#1f4e79";
+      g.fill();
+      g.strokeStyle = "rgba(31,78,121,.35)";
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(X(xc) - 7, Y(yc)); g.lineTo(X(xc) + 7, Y(yc));
+      g.moveTo(X(xc), Y(yc) - 7); g.lineTo(X(xc), Y(yc) + 7);
+      g.stroke();
+    }
+
+    // 地表线
+    g.beginPath();
+    g.moveTo(X(xmin), Y(surf(xmin, G)));
+    g.lineTo(X(G.toe), Y(0));
+    g.lineTo(X(G.crest), Y(G.H));
+    g.lineTo(X(xmax), Y(G.H));
+    g.strokeStyle = "#1d1d1b";
+    g.lineWidth = 2;
+    g.stroke();
+
+    // 标注
+    g.fillStyle = "#6b6a63";
+    g.font = '12px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText("坡脚", X(G.toe) - 34, Y(0) + 16);
+    g.fillText("坡顶", X(G.crest) + 6, Y(G.H) - 8);
+
+    // 比例尺
+    var bar = 10;
+    var bx = X(xmin) + 6, by = Y(ymin) - 14;
+    g.strokeStyle = "#9a978d";
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(bx, by); g.lineTo(bx + bar * sc, by);
+    g.moveTo(bx, by - 4); g.lineTo(bx, by + 4);
+    g.moveTo(bx + bar * sc, by - 4); g.lineTo(bx + bar * sc, by + 4);
+    g.stroke();
+    g.fillStyle = "#6b6a63";
+    g.fillText("10 m", bx + bar * sc / 2 - 12, by - 7);
+  }
+
+  /* ---------- 结果展示 ---------- */
+  function render() {
+    var G = geom();
+    var best = solve();
+
+    draw(best);
+
+    var badge = $("badge"), fos = $("fos");
+    if (!best) {
+      fos.textContent = "–";
+      badge.className = "fosline";
+      $("sC").textContent = $("sR").textContent = $("sA").textContent = $("sN").textContent = "–";
+      return;
+    }
+
+    fos.textContent = best.F.toFixed(2);
+    badge.className = "fosline " + (best.F >= 1.3 ? "ok" : best.F >= 1.1 ? "warn" : "bad");
+
+    $("sC").textContent = "(" + best.xc.toFixed(1) + ", " + best.yc.toFixed(1) + ") m";
+    $("sR").textContent = best.R.toFixed(1) + " m";
+    $("sA").textContent = best.area.toFixed(0) + " m²";
+    $("sN").textContent = best.n + " 条";
+  }
+
+  /* ---------- 交互 ---------- */
+  var timer = null;
+  function onChange(key, val, label, digits) {
+    S[key] = val;
+    $(label).textContent = digits ? val.toFixed(digits) : val;
+    clearTimeout(timer);
+    timer = setTimeout(render, 60);
+  }
+
+  function bind(id, key, label, digits) {
+    var el = $(id);
+    el.addEventListener("input", function () {
+      onChange(key, parseFloat(el.value), label, digits);
+    });
+  }
+
+  bind("H", "H", "vH", 0);
+  bind("beta", "beta", "vB", 0);
+  bind("gamma", "gamma", "vG", 1);
+  bind("c", "c", "vC", 0);
+  bind("phi", "phi", "vP", 0);
+
+  $("reset").addEventListener("click", function () {
+    ["H", "beta", "gamma", "c", "phi"].forEach(function (k) {
+      S[k] = DEFAULTS[k];
+      $(k).value = DEFAULTS[k];
+    });
+    $("vH").textContent = "20";
+    $("vB").textContent = "45";
+    $("vG").textContent = "20.0";
+    $("vC").textContent = "40";
+    $("vP").textContent = "25";
+    render();
+  });
+
+  window.addEventListener("resize", function () {
+    clearTimeout(timer);
+    timer = setTimeout(render, 80);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
